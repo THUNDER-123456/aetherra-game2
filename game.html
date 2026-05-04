@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Aetherra RPG (16 Types)</title>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.js"></script>
+<style>body{margin:0;background:#000}</style>
+</head>
+<body>
+<script>
+
+/* ===================== 16 TYPE SYSTEM ===================== */
+const TYPE_CHART = {
+
+Fire:     { Nature:2, Ice:2, Water:0.5, Rock:0.5 },
+Water:    { Fire:2, Rock:2, Electric:0.5, Nature:0.5 },
+Nature:   { Water:2, Rock:2, Fire:0.5, Ice:0.5 },
+Electric: { Water:2, Wind:2, Earth:0, Nature:0.5 },
+
+Ice:      { Nature:2, Wind:2, Fire:0.5, Metal:0.5 },
+Rock:     { Fire:2, Wind:2, Water:0.5 },
+Wind:     { Nature:2, Sound:2, Electric:0.5 },
+Earth:    { Electric:2, Fire:2, Wind:0 },
+
+Light:    { Dark:2, Spirit:2 },
+Dark:     { Psychic:2, Light:0.5 },
+Psychic:  { Poison:2, Dark:0.5 },
+
+Metal:    { Ice:2, Rock:2, Fire:0.5 },
+Poison:   { Nature:2, Psychic:0.5 },
+Spirit:   { Psychic:2, Dark:2 },
+
+Sound:    { Psychic:2, Wind:0.5 },
+Tech:     { Metal:2, Electric:2 }
+
+};
+
+function typeMult(attackerType, defenderTypes){
+let m = 1;
+defenderTypes.forEach(t=>{
+if(TYPE_CHART[attackerType] && TYPE_CHART[attackerType][t] !== undefined){
+m *= TYPE_CHART[attackerType][t];
+}
+});
+return m;
+}
+
+/* ===================== CREATURE ===================== */
+function createCreature(n,h,a,d,l=5,t=["Nature"]){
+return {name:n,hp:h,maxHp:h,attack:a,defense:d,level:l,xp:0,xpTo:20,types:t};
+}
+
+/* ===================== PLAYER ===================== */
+let player={
+party:[createCreature("Leaflet",55,12,8,5,["Nature"])],
+items:{},
+badges:[],
+pos:{x:200,y:200}
+};
+
+/* ===================== SAVE ===================== */
+function save(scene){
+if(scene && scene.player){
+player.pos={x:scene.player.x,y:scene.player.y};
+}
+localStorage.setItem("save",JSON.stringify(player));
+alert("Saved!");
+}
+
+function load(){
+let d=localStorage.getItem("save");
+if(d)player=JSON.parse(d);
+}
+
+/* ===================== WORLD ===================== */
+class World extends Phaser.Scene{
+constructor(){super("World")}
+
+preload(){
+this.load.image("player","https://labs.phaser.io/assets/sprites/phaser-dude.png");
+}
+
+create(){
+load();
+
+this.player=this.physics.add.sprite(player.pos.x,player.pos.y,"player");
+
+this.cursors=this.input.keyboard.createCursorKeys();
+this.keys=this.input.keyboard.addKeys({space:32,esc:27});
+
+this.ui=this.add.text(10,550,"",{fill:"#fff"});
+}
+
+update(){
+let s=160;
+this.player.setVelocity(0);
+
+if(this.cursors.left.isDown)this.player.setVelocityX(-s);
+if(this.cursors.right.isDown)this.player.setVelocityX(s);
+if(this.cursors.up.isDown)this.player.setVelocityY(-s);
+if(this.cursors.down.isDown)this.player.setVelocityY(s);
+
+if(Phaser.Input.Keyboard.JustDown(this.keys.esc)) save(this);
+
+if(Phaser.Input.Keyboard.JustDown(this.keys.space)){
+this.scene.start("Battle");
+}
+
+this.ui.setText("Press SPACE = Battle | ESC = Save");
+}
+}
+
+/* ===================== BATTLE ===================== */
+class Battle extends Phaser.Scene{
+constructor(){super("Battle")}
+
+create(){
+this.enemy=createCreature("Wild Ember",40,10,5,5,["Fire"]);
+this.p=player.party[0];
+
+this.txt=this.add.text(50,100,"",{fill:"#fff"});
+
+this.btn("FIGHT",200,()=>this.attack());
+this.btn("SWITCH",260,()=>this.switch());
+this.btn("RUN",320,()=>this.end());
+
+this.updateUI();
+}
+
+btn(t,y,cb){
+this.add.rectangle(400,y,200,40,0x333).setInteractive().on("pointerdown",cb);
+this.add.text(340,y-10,t,{fill:"#fff"});
+}
+
+updateUI(){
+this.txt.setText(
+`${this.p.name} (${this.p.types.join("/")}) HP:${this.p.hp}
+Enemy (${this.enemy.types.join("/")}) HP:${this.enemy.hp}`
+);
+}
+
+attack(){
+
+let mult = typeMult(this.p.types[0], this.enemy.types);
+let dmg = Math.floor(this.p.attack * mult);
+
+this.enemy.hp -= dmg;
+
+let msg="";
+if(mult>1) msg="Super effective!";
+else if(mult===0) msg="No effect!";
+else if(mult<1) msg="Not very effective...";
+
+if(this.enemy.hp<=0){
+if(msg) alert(msg);
+return this.win();
+}
+
+let emult = typeMult(this.enemy.types[0], this.p.types);
+this.p.hp -= Math.floor(this.enemy.attack * emult);
+
+this.updateUI();
+
+if(msg) alert(msg);
+}
+
+switch(){
+this.scene.start("Party",{returnScene:"Battle",onSelect:(i)=>{
+this.p=player.party[i];
+this.updateUI();
+}});
+}
+
+win(){
+this.p.xp+=10;
+if(this.p.xp>=this.p.xpTo){
+this.p.level++;
+this.p.xp=0;
+this.p.attack+=2;
+this.p.maxHp+=5;
+this.p.hp=this.p.maxHp;
+alert("Level up!");
+}
+this.end();
+}
+
+end(){this.scene.start("World")}
+}
+
+/* ===================== PARTY ===================== */
+class Party extends Phaser.Scene{
+constructor(){super("Party")}
+init(d){this.r=d.returnScene;this.cb=d.onSelect}
+
+create(){
+this.add.text(20,20,"PARTY",{fill:"#fff"});
+
+player.party.forEach((c,i)=>{
+let y=120+i*80;
+
+this.add.rectangle(400,y,400,60,0x333)
+.setInteractive()
+.on("pointerdown",()=>{
+this.cb(i);
+this.scene.start(this.r);
+});
+
+this.add.text(260,y-10,
+`${c.name} (${c.types.join("/")}) HP:${c.hp}`,
+{fill:"#fff"});
+});
+
+this.add.text(350,520,"BACK",{fill:"#fff"})
+.setInteractive().on("pointerdown",()=>this.scene.start(this.r));
+}
+}
+
+/* ===================== GAME ===================== */
+new Phaser.Game({
+type:Phaser.AUTO,
+width:800,
+height:600,
+physics:{default:"arcade"},
+scene:[World,Battle,Party]
+});
+
+</script>
+</body>
+</html>
